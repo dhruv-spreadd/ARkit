@@ -7,44 +7,81 @@ import {
   ViroARTrackingTargets,
   ViroAmbientLight,
 } from '@reactvision/react-viro';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, ActivityIndicator, Text, Image, View } from 'react-native';
 
-const MARKER_IMAGE_URL =
-  'https://spreadd-mr.s3.ap-southeast-1.amazonaws.com/64c3b309943dbc0012310e43/5vS4fB/Blue+And+Green+Minimal+Boost+Your+Start-up+Instagram+Post.png';
+const MARKER_CODE = '5vS4fB';
+const API_BASE = 'https://0564672ee1fa.ngrok-free.app/campaign-manager/ar';
+const ANALYTICS_ENDPOINT = `${API_BASE}/analytics`;
+let currentIp: string | null = null;
 
-const VIDEO_URL =
-  'https://spreadd-mr.s3.ap-southeast-1.amazonaws.com/64c3b309943dbc0012310e43/5vS4fB/Video-93.mp4';
+// simple helper for analytics
+async function sendAnalytics(event: string, extra: any = {}) {
+  try {
+    // 1. Get client IP
+    if (!currentIp) {
+      const ipRes = await fetch('https://api6.ipify.org/?format=json');
+      const { ip } = await ipRes.json();
+      currentIp = ip;
+    }
 
-const MARKER_WIDTH_M = 1.165; // physical width of your printed marker (meters)
-const videoDimensions = { width: 720, height: 1280 };
+    await fetch(ANALYTICS_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ip: currentIp,
+        markerCode: MARKER_CODE,
+        event,
+        ...extra,
+      }),
+    });
+  } catch (err) {
+    console.warn('Analytics failed', err);
+  }
+}
 
-const MRScene = () => {
+const MRScene = (props: any) => {
+  const { markerData, onMarkerFound, onMarkerLost } = props;
+
   const videoRef = useRef(null);
   const [paused, setPaused] = useState(true);
-  const aspectRatio = videoDimensions.height / videoDimensions.width;
-
   const lastSeenRef = useRef(Date.now());
   const seenTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const playStartRef = useRef<number | null>(null);
 
-  // Register target once per scene render
-  ViroARTrackingTargets.createTargets({
-    campaignMarker: {
-      source: { uri: MARKER_IMAGE_URL },
-      orientation: 'Up',
-      physicalWidth: MARKER_WIDTH_M,
-    },
-  });
+  if (!markerData) return null;
 
-  // Heartbeat checker: if we haven't seen a "visible" update recently, pause.
+  const { markerImageUrl, videoUrl, videoDimensions, physicalWidth } =
+    markerData;
+  const aspectRatio = videoDimensions.height / videoDimensions.width;
+
   useEffect(() => {
+    ViroARTrackingTargets.createTargets({
+      campaignMarker: {
+        source: { uri: markerImageUrl },
+        orientation: 'Up',
+        physicalWidth: physicalWidth,
+      },
+    });
+  }, [markerImageUrl, physicalWidth]);
+
+  useEffect(() => {
+    // heartbeat
     seenTimerRef.current = setInterval(() => {
       const delta = Date.now() - lastSeenRef.current;
-      if (delta > 600 && !paused) setPaused(true);
+      if (delta > 600 && !paused) {
+        setPaused(true);
+        onMarkerLost?.();
+      }
     }, 250);
 
     return () => {
-      if (seenTimerRef.current) {
-        clearInterval(seenTimerRef.current);
+      if (seenTimerRef.current) clearInterval(seenTimerRef.current);
+
+      // cleanup analytics
+      if (playStartRef.current) {
+        const duration = (Date.now() - playStartRef.current) / 1000;
+        console.log('Video stopped playing');
+        sendAnalytics('video_end', { playTime: duration });
       }
     };
   }, [paused]);
@@ -52,18 +89,28 @@ const MRScene = () => {
   const handleAnchorFound = () => {
     lastSeenRef.current = Date.now();
     setPaused(false);
+    onMarkerFound?.();
+    if (!playStartRef.current) {
+      playStartRef.current = Date.now();
+      sendAnalytics('video_play');
+    }
   };
 
   const handleAnchorUpdated = (anchor: any) => {
-    // When not visible, Viro reports "lastKnownPose".
     const tm = (anchor?.trackingMethod || '').toLowerCase();
     const isVisibleNow = tm !== 'lastknownpose';
 
     if (isVisibleNow) {
       lastSeenRef.current = Date.now();
-      if (paused) setPaused(false);
+      if (paused) {
+        onMarkerFound?.();
+        setPaused(false);
+      }
     }
-    // If not visible, we do nothing here; the timer will pause it after the threshold.
+  };
+
+  const handleVideoStart = () => {
+    sendAnalytics('scan');
   };
 
   return (
@@ -72,24 +119,21 @@ const MRScene = () => {
         target="campaignMarker"
         onAnchorFound={handleAnchorFound}
         onAnchorUpdated={handleAnchorUpdated}
-        // onAnchorRemoved may not fire reliably; we rely on the timer.
       >
         <ViroAmbientLight color="#ffffff" intensity={700} />
-
-        {/* Fit the video roughly to your marker (adjust height to your video aspect) */}
         <ViroVideo
           ref={videoRef}
-          source={{ uri: VIDEO_URL }}
-          loop={true}
+          source={{ uri: videoUrl }}
+          loop
           paused={paused}
-          // Place on the marker plane, centered
           position={[0, 0, 0]}
           rotation={[0, 0, 0]}
-          width={MARKER_WIDTH_M * 0.95}
-          height={MARKER_WIDTH_M * 0.95 * aspectRatio} // assuming 16:9 video; tweak if needed
-          // No billboard here so it stays glued to the marker
-          onError={e => console.warn('Video error', e.nativeEvent)}
+          width={physicalWidth * 0.95}
+          height={physicalWidth * 0.95 * aspectRatio}
           transformBehaviors={['billboard']}
+          onError={e => console.warn('Video error', e.nativeEvent)}
+          onBufferStart={() => console.log('Buffering...')}
+          onBufferEnd={handleVideoStart}
         />
       </ViroARImageMarker>
     </ViroARScene>
@@ -97,15 +141,112 @@ const MRScene = () => {
 };
 
 export default function App() {
+  const [loading, setLoading] = useState(true);
+  const [markerData, setMarkerData] = useState<any>(null);
+  const [overlayVisible, setOverlayVisible] = useState(true);
+
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/${MARKER_CODE}`);
+        const json = await res.json();
+
+        setMarkerData({
+          markerImageUrl: json.thumbnailUrl,
+          videoUrl: json.contentUrl,
+          videoDimensions: json.videoDimensions,
+          physicalWidth: json.physicalWidth || 1,
+        });
+      } catch (err) {
+        console.error('Failed to fetch marker data', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchData();
+  }, []);
+
+  if (loading) {
+    return (
+      <View
+        style={[
+          styles.flex1,
+          { justifyContent: 'center', alignItems: 'center' },
+        ]}
+      >
+        <ActivityIndicator size="large" />
+      </View>
+    );
+  }
+
+  if (!markerData) {
+    return (
+      <View
+        style={[
+          styles.flex1,
+          { justifyContent: 'center', alignItems: 'center' },
+        ]}
+      >
+        <Text style={{ color: 'white' }}>Failed to load marker data</Text>
+      </View>
+    );
+  }
+
   return (
-    <ViroARSceneNavigator
-      autofocus
-      initialScene={{ scene: MRScene }}
-      style={styles.flex1}
-    />
+    <View style={styles.flex1}>
+      <ViroARSceneNavigator
+        autofocus
+        initialScene={{
+          scene: MRScene,
+          passProps: {
+            markerData,
+            onMarkerFound: () => setOverlayVisible(false),
+            onMarkerLost: () => setOverlayVisible(true),
+          },
+        }}
+        style={styles.flex1}
+      />
+      {overlayVisible && (
+        <View style={styles.overlay}>
+          <Text style={styles.scanText}>SCAN THIS IMAGE</Text>
+          <Image
+            source={{ uri: markerData.markerImageUrl }}
+            style={styles.scanFrame}
+            resizeMode="contain"
+          />
+        </View>
+      )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   flex1: { flex: 1 },
+  overlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.3)',
+  },
+  scanText: {
+    position: 'absolute',
+    bottom: 30,
+    fontSize: 18,
+    fontWeight: '600',
+    color: 'white',
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 10,
+  },
+  scanFrame: {
+    width: 250,
+    height: 250,
+    opacity: 0.9,
+  },
 });
