@@ -1,0 +1,31 @@
+{
+  "workbench.colorCustomizations": {
+    "activityBar.activeBackground": "#373e48",
+    "activityBar.background": "#373e48",
+    "activityBar.foreground": "#e7e7e7",
+    "activityBar.inactiveForeground": "#e7e7e799",
+    "activityBarBadge.background": "#bf4074",
+    "activityBarBadge.foreground": "#e7e7e7",
+    "titleBar.activeBackground": "#21252b",
+    "titleBar.activeForeground": "#e7e7e7",
+    "titleBar.inactiveBackground": "#21252b99",
+    "titleBar.inactiveForeground": "#e7e7e799",
+    "statusBar.background": "#21252b",
+    "statusBar.foreground": "#e7e7e7",
+    "statusBarItem.hoverBackground": "#373e48",
+    "sash.hoverBorder": "#373e48",
+    "commandCenter.border": "#e7e7e799",
+    "statusBarItem.remoteBackground": "#21252b",
+    "statusBarItem.remoteForeground": "#e7e7e7"
+  },
+  "peacock.color": "#21252b",
+  "editor.defaultFormatter": "esbenp.prettier-vscode",
+  "[javascript]": {
+    "editor.defaultFormatter": "esbenp.prettier-vscode"
+  },
+  "editor.codeActionsOnSave": {
+    "source.fixAll": "explicit"
+  },
+  "eslint.validate": ["typescript", "javascript"],
+  "cSpell.words": ["GSAP", "SPREADD"]
+}
