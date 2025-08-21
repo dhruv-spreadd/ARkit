@@ -8,36 +8,13 @@ import {
   ViroAmbientLight,
 } from '@reactvision/react-viro';
 import { StyleSheet, ActivityIndicator, Text, Image, View } from 'react-native';
-
-const MARKER_CODE = '5vS4fB';
-const API_BASE = 'https://0564672ee1fa.ngrok-free.app/campaign-manager/ar';
-const ANALYTICS_ENDPOINT = `${API_BASE}/analytics`;
-let currentIp: string | null = null;
-
-// simple helper for analytics
-async function sendAnalytics(event: string, extra: any = {}) {
-  try {
-    // 1. Get client IP
-    if (!currentIp) {
-      const ipRes = await fetch('https://api6.ipify.org/?format=json');
-      const { ip } = await ipRes.json();
-      currentIp = ip;
-    }
-
-    await fetch(ANALYTICS_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ip: currentIp,
-        markerCode: MARKER_CODE,
-        event,
-        ...extra,
-      }),
-    });
-  } catch (err) {
-    console.warn('Analytics failed', err);
-  }
-}
+import {
+  sendAnalytics,
+  createTrackingTargets,
+  getVideoAspectRatio,
+  API_BASE,
+  MARKER_CODE,
+} from './src/shared/ARLogic';
 
 const MRScene = (props: any) => {
   const { markerData, onMarkerFound, onMarkerLost } = props;
@@ -52,17 +29,11 @@ const MRScene = (props: any) => {
 
   const { markerImageUrl, videoUrl, videoDimensions, physicalWidth } =
     markerData;
-  const aspectRatio = videoDimensions.height / videoDimensions.width;
+  const aspectRatio = getVideoAspectRatio(videoDimensions);
 
   useEffect(() => {
-    ViroARTrackingTargets.createTargets({
-      campaignMarker: {
-        source: { uri: markerImageUrl },
-        orientation: 'Up',
-        physicalWidth: physicalWidth,
-      },
-    });
-  }, [markerImageUrl, physicalWidth]);
+    createTrackingTargets(markerImageUrl, physicalWidth);
+  }, [markerData, physicalWidth]);
 
   useEffect(() => {
     // heartbeat
