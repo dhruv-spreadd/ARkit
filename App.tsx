@@ -33,7 +33,7 @@ const MRScene = (props: any) => {
 
   useEffect(() => {
     createTrackingTargets(markerImageUrl, physicalWidth);
-  }, [markerData]);
+  }, [markerData, physicalWidth]);
 
   useEffect(() => {
     // heartbeat
@@ -69,13 +69,13 @@ const MRScene = (props: any) => {
 
   const handleAnchorUpdated = (anchor: any) => {
     const tm = (anchor?.trackingMethod || '').toLowerCase();
-    if (tm.includes('tracking') || tm.includes('marker')) {
+    const isVisibleNow = tm !== 'lastknownpose';
+
+    if (isVisibleNow) {
       lastSeenRef.current = Date.now();
-    } else {
-      // If not tracking, consider anchor lost
-      if (!paused) {
-        setPaused(true);
-        onMarkerLost?.();
+      if (paused) {
+        onMarkerFound?.();
+        setPaused(false);
       }
     }
   };
@@ -85,12 +85,13 @@ const MRScene = (props: any) => {
   };
 
   return (
-    <ViroARScene
-      onTrackingUpdated={handleAnchorUpdated}
-      onAnchorFound={handleAnchorFound}
-    >
-      <ViroAmbientLight intensity={0.5} />
-      <ViroARImageMarker target="campaignMarker">
+    <ViroARScene>
+      <ViroARImageMarker
+        target="campaignMarker"
+        onAnchorFound={handleAnchorFound}
+        onAnchorUpdated={handleAnchorUpdated}
+      >
+        <ViroAmbientLight color="#ffffff" intensity={700} />
         <ViroVideo
           ref={videoRef}
           source={{ uri: videoUrl }}
@@ -168,13 +169,12 @@ export default function App() {
       <ViroARSceneNavigator
         autofocus
         initialScene={{
-          scene: () => (
-            <MRScene
-              markerData={markerData}
-              onMarkerFound={() => setOverlayVisible(false)}
-              onMarkerLost={() => setOverlayVisible(true)}
-            />
-          ),
+          scene: MRScene,
+          passProps: {
+            markerData,
+            onMarkerFound: () => setOverlayVisible(false),
+            onMarkerLost: () => setOverlayVisible(true),
+          },
         }}
         style={styles.flex1}
       />
