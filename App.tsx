@@ -80,6 +80,10 @@ const MRScene = (props: any) => {
     }
   };
 
+  const handleVideoStart = () => {
+    sendAnalytics('scan');
+  };
+
   return (
     <ViroARScene
       onTrackingUpdated={handleAnchorUpdated}
@@ -90,17 +94,16 @@ const MRScene = (props: any) => {
         <ViroVideo
           ref={videoRef}
           source={{ uri: videoUrl }}
-          style={{
-            width: physicalWidth,
-            height: physicalWidth * aspectRatio,
-          }}
+          loop
           paused={paused}
-          loop={true}
-          onError={(error: any) =>
-            console.warn('Video error', error.nativeEvent)
-          }
+          position={[0, 0, 0]}
+          rotation={[0, 0, 0]}
+          width={physicalWidth * 0.95}
+          height={physicalWidth * 0.95 * aspectRatio}
+          transformBehaviors={['billboard']}
+          onError={e => console.warn('Video error', e.nativeEvent)}
           onBufferStart={() => console.log('Buffering...')}
-          onBufferEnd={() => console.log('Video started')}
+          onBufferEnd={handleVideoStart}
         />
       </ViroARImageMarker>
     </ViroARScene>

@@ -68,13 +68,13 @@ const MRScene = (props: any) => {
 
   const handleAnchorUpdated = (anchor: any) => {
     const tm = (anchor?.trackingMethod || '').toLowerCase();
-    if (tm.includes('tracking') || tm.includes('marker')) {
+    const isVisibleNow = tm !== 'lastknownpose';
+
+    if (isVisibleNow) {
       lastSeenRef.current = Date.now();
-    } else {
-      // If not tracking, consider anchor lost
-      if (!paused) {
-        setPaused(true);
-        onMarkerLost?.();
+      if (paused) {
+        onMarkerFound?.();
+        setPaused(false);
       }
     }
   };
@@ -89,13 +89,19 @@ const MRScene = (props: any) => {
         <ViroVideo
           ref={videoRef}
           source={{ uri: videoUrl }}
-          style={{
-            width: physicalWidth,
-            height: physicalWidth * aspectRatio,
-          }}
+          loop
           paused={paused}
-          loop={true}
-          onError={(error: any) => console.error('Video error:', error)}
+          position={[0, 0, 0]}
+          rotation={[0, 0, 0]}
+          width={physicalWidth * 0.95}
+          height={physicalWidth * 0.95 * aspectRatio}
+          transformBehaviors={['billboard']}
+          onError={e => console.warn('Video error', e.nativeEvent)}
+          onBufferStart={() => console.log('Buffering...')}
+          onBufferEnd={() => {
+            console.log('Video started');
+            sendAnalytics('scan');
+          }}
         />
       </ViroARImageMarker>
     </ViroARScene>

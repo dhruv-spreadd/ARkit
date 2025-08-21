@@ -67,7 +67,16 @@ const InstantMRScene = (props: any) => {
       onAnchorFound={handleAnchorFound}
       onTrackingUpdated={(anchor: any) => {
         const tm = (anchor?.trackingMethod || '').toLowerCase();
-        if (!tm.includes('tracking') && !tm.includes('marker')) {
+        const isVisibleNow = tm !== 'lastknownpose';
+
+        if (isVisibleNow) {
+          lastSeenRef.current = Date.now();
+          if (paused) {
+            onMarkerFound?.();
+            setPaused(false);
+            setShowPreview(true);
+          }
+        } else {
           // If not tracking, consider anchor lost
           if (!paused) {
             setPaused(true);
@@ -84,13 +93,19 @@ const InstantMRScene = (props: any) => {
             <ViroVideo
               ref={videoRef}
               source={{ uri: videoUrl }}
-              style={{
-                width: physicalWidth,
-                height: physicalWidth * aspectRatio,
-              }}
+              loop
               paused={paused}
-              loop={true}
-              onError={(error: any) => console.error('Video error:', error)}
+              position={[0, 0, 0]}
+              rotation={[0, 0, 0]}
+              width={physicalWidth * 0.95}
+              height={physicalWidth * 0.95 * aspectRatio}
+              transformBehaviors={['billboard']}
+              onError={e => console.warn('Video error', e.nativeEvent)}
+              onBufferStart={() => console.log('Buffering...')}
+              onBufferEnd={() => {
+                console.log('Video started');
+                sendAnalytics('instant_app_video_start');
+              }}
             />
             <ViroText
               text="Tap to install full app"
