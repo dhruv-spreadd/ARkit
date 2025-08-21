@@ -8,36 +8,13 @@ import {
   ViroAmbientLight,
 } from '@reactvision/react-viro';
 import { StyleSheet, ActivityIndicator, Text, Image, View } from 'react-native';
-
-const MARKER_CODE = '5vS4fB';
-const API_BASE = 'https://0564672ee1fa.ngrok-free.app/campaign-manager/ar';
-const ANALYTICS_ENDPOINT = `${API_BASE}/analytics`;
-let currentIp: string | null = null;
-
-// simple helper for analytics
-async function sendAnalytics(event: string, extra: any = {}) {
-  try {
-    // 1. Get client IP
-    if (!currentIp) {
-      const ipRes = await fetch('https://api6.ipify.org/?format=json');
-      const { ip } = await ipRes.json();
-      currentIp = ip;
-    }
-
-    await fetch(ANALYTICS_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ip: currentIp,
-        markerCode: MARKER_CODE,
-        event,
-        ...extra,
-      }),
-    });
-  } catch (err) {
-    console.warn('Analytics failed', err);
-  }
-}
+import {
+  sendAnalytics,
+  createTrackingTargets,
+  getVideoAspectRatio,
+  API_BASE,
+  MARKER_CODE,
+} from './src/shared/ARLogic';
 
 const MRScene = (props: any) => {
   const { markerData, onMarkerFound, onMarkerLost } = props;
@@ -52,17 +29,11 @@ const MRScene = (props: any) => {
 
   const { markerImageUrl, videoUrl, videoDimensions, physicalWidth } =
     markerData;
-  const aspectRatio = videoDimensions.height / videoDimensions.width;
+  const aspectRatio = getVideoAspectRatio(videoDimensions);
 
   useEffect(() => {
-    ViroARTrackingTargets.createTargets({
-      campaignMarker: {
-        source: { uri: markerImageUrl },
-        orientation: 'Up',
-        physicalWidth: physicalWidth,
-      },
-    });
-  }, [markerImageUrl, physicalWidth]);
+    createTrackingTargets(markerImageUrl, physicalWidth);
+  }, [markerData]);
 
   useEffect(() => {
     // heartbeat
@@ -98,42 +69,38 @@ const MRScene = (props: any) => {
 
   const handleAnchorUpdated = (anchor: any) => {
     const tm = (anchor?.trackingMethod || '').toLowerCase();
-    const isVisibleNow = tm !== 'lastknownpose';
-
-    if (isVisibleNow) {
+    if (tm.includes('tracking') || tm.includes('marker')) {
       lastSeenRef.current = Date.now();
-      if (paused) {
-        onMarkerFound?.();
-        setPaused(false);
+    } else {
+      // If not tracking, consider anchor lost
+      if (!paused) {
+        setPaused(true);
+        onMarkerLost?.();
       }
     }
   };
 
-  const handleVideoStart = () => {
-    sendAnalytics('scan');
-  };
-
   return (
-    <ViroARScene>
-      <ViroARImageMarker
-        target="campaignMarker"
-        onAnchorFound={handleAnchorFound}
-        onAnchorUpdated={handleAnchorUpdated}
-      >
-        <ViroAmbientLight color="#ffffff" intensity={700} />
+    <ViroARScene
+      onTrackingUpdated={handleAnchorUpdated}
+      onAnchorFound={handleAnchorFound}
+    >
+      <ViroAmbientLight intensity={0.5} />
+      <ViroARImageMarker target="campaignMarker">
         <ViroVideo
           ref={videoRef}
           source={{ uri: videoUrl }}
-          loop
+          style={{
+            width: physicalWidth,
+            height: physicalWidth * aspectRatio,
+          }}
           paused={paused}
-          position={[0, 0, 0]}
-          rotation={[0, 0, 0]}
-          width={physicalWidth * 0.95}
-          height={physicalWidth * 0.95 * aspectRatio}
-          transformBehaviors={['billboard']}
-          onError={e => console.warn('Video error', e.nativeEvent)}
+          loop={true}
+          onError={(error: any) =>
+            console.warn('Video error', error.nativeEvent)
+          }
           onBufferStart={() => console.log('Buffering...')}
-          onBufferEnd={handleVideoStart}
+          onBufferEnd={() => console.log('Video started')}
         />
       </ViroARImageMarker>
     </ViroARScene>
@@ -198,12 +165,13 @@ export default function App() {
       <ViroARSceneNavigator
         autofocus
         initialScene={{
-          scene: MRScene,
-          passProps: {
-            markerData,
-            onMarkerFound: () => setOverlayVisible(false),
-            onMarkerLost: () => setOverlayVisible(true),
-          },
+          scene: () => (
+            <MRScene
+              markerData={markerData}
+              onMarkerFound={() => setOverlayVisible(false)}
+              onMarkerLost={() => setOverlayVisible(true)}
+            />
+          ),
         }}
         style={styles.flex1}
       />
